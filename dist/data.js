@@ -50,6 +50,13 @@ export const store = {
   },
   async signIn(email, password) { result(await client.auth.signInWithPassword({ email, password })); },
   async signOut() { result(await client.auth.signOut({ scope: 'local' })); },
+  async createAccess(body) {
+    const { error } = await client.functions.invoke('cadastrar-acesso', { body });
+    if (!error) return;
+    if (error.context?.status === 404) throw new Error('A função cadastrar-acesso ainda precisa ser publicada no Supabase.');
+    const payload = await error.context?.json?.().catch(() => null);
+    throw new Error(payload?.message || 'Não foi possível cadastrar o acesso. Tente novamente.');
+  },
   async load(role) {
     const tables = ['mestre', 'modalidade', 'turma', 'aula'];
     if (role === 'administrador') tables.push('aluno', 'responsavel', 'aluno_turma', 'aluno_aula', 'graduacao', 'situacao_mensalidade');

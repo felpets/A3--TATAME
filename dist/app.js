@@ -208,11 +208,12 @@ function studentDetail(student) {
     </div>`;
 }
 
-function field(name, label, { value, placeholder, items, type = 'text', wide = false, optional = false, min, max, step, readonly, length } = {}) {
+function field(name, label, { value, placeholder, items, type = 'text', wide = false, optional = false, min, max, step, readonly, length, minLength, autocomplete } = {}) {
   const required = optional ? '' : 'required';
   const attrs = `name="${name}" ${required}`;
   const textBox = `<input ${attrs} type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${min !== undefined ? `min="${min}"` : ''} ${max !== undefined ? `max="${max}"` : ''}
-    ${step ? `step="${step}"` : ''} ${length ? `maxlength="${length}"` : ''} ${readonly ? 'readonly' : ''}>`;
+    ${step ? `step="${step}"` : ''} ${length ? `maxlength="${length}"` : ''} ${minLength ? `minlength="${minLength}"` : ''}
+    ${autocomplete ? `autocomplete="${autocomplete}"` : ''} ${readonly ? 'readonly' : ''}>`;
   const select = items && `<select ${attrs}>${options(items, value)}</select>`;
   return `<label class="field ${wide ? 'wide' : ''}"><span>${label}</span>${select || textBox}</label>`;
 }
@@ -288,13 +289,18 @@ function settingLabel(type, row) {
   return row.nome;
 }
 function settings() {
-  return `${pageHeader('Configurações', btn('Sair', { action: 'logout', tone: 'ghost' }), 'Cadastros e horários da academia')}
+  return `${pageHeader('Configurações', btn('Sair', { action: 'logout', tone: 'ghost' }), 'Cadastros, horários e acessos da academia')}
     <div class="settings-grid">${Object.keys(settingNames).map(type => `<section class="panel">
       <div class="card-heading"><h2>${settingNames[type]}</h2>${btn(addSetting(type), { action: `settings:${type}`, icon: 'plus' })}</div>
       <div>${db[type].length ? db[type].map(row => `<div class="setting-row">
         <span>${esc(settingLabel(type, row))}</span>${iconBtn('Editar ' + settingSingular[type], 'edit', { action: `settings:${type}`, id: row.id })}
       </div>`).join('') : '<p class="help">Nenhum registro cadastrado.</p>'}</div>
-    </section>`).join('')}</div>`;
+    </section>`).join('')}
+      <section class="panel">
+        <div class="card-heading"><h2>Acessos</h2>${btn('Novo acesso', { action: 'new-access', icon: 'plus' })}</div>
+        <p class="help">Crie contas de administradores e mestres para entrar no TATAME.</p>
+      </section>
+    </div>`;
 }
 
 function schedule() {
@@ -315,6 +321,26 @@ dialog.addEventListener('close', () => {
 function dialogForm(title, type, inputs, label, id) {
   showDialog(title, `<form data-form="${type}" data-id="${id || ''}"><div class="fields">${inputs}</div>${formError}${formFooter(label)}</form>`);
 }
+
+function showAccessForm() {
+  const passwordOptions = { type: 'password', minLength: 8, length: 72, autocomplete: 'new-password' };
+  dialogForm('Novo Acesso', 'access',
+    field('email', 'E-mail', { type: 'email', wide: true, length: 254, autocomplete: 'off' }) +
+    field('papel', 'Perfil', { items: [['', 'Selecione um perfil'], ['administrador', 'Administrador'], ['mestre', 'Mestre']], wide: true }) +
+    `<div data-access-master hidden style="grid-column:1/-1">${field('mestre_id', 'Mestre associado', {
+      items: [['', 'Selecione um mestre'], ...rowsAsOptions(db.mestre)], optional: true,
+    })}${db.mestre.length ? '' : '<p class="help">Cadastre primeiro um mestre em Configurações → Mestres.</p>'}</div>` +
+    field('password', 'Senha', passwordOptions) + field('password_confirmation', 'Confirmar senha', passwordOptions),
+    'Cadastrar acesso');
+}
+
+dialog.addEventListener('change', event => {
+  if (event.target.name !== 'papel') return;
+  const mestre = event.target.form.elements.mestre_id;
+  const needsMaster = event.target.value === 'mestre';
+  mestre.closest('[data-access-master]').hidden = !needsMaster;
+  mestre.required = needsMaster;
+});
 
 const findFee = id => find('situacao_mensalidade', id);
 function showFee(id) {
@@ -511,6 +537,7 @@ document.addEventListener('click', async event => {
   try {
     if (action.startsWith('settings:')) return showSetting(action.split(':')[1], id);
     switch (action) {
+      case 'new-access': showAccessForm(); break;
       case 'close': dialog.close(); break;
       case 'page': filters.page = id; updateResults(); break;
       case 'new-fee': showFee(); break;
@@ -587,7 +614,7 @@ document.addEventListener('submit', async event => {
   errorNode.textContent = '';
   const data = new FormData(form);
   for (const [name, value] of [...data.entries()]) {
-    if (name !== 'turmas' && name !== 'password') data.set(name, value.trim());
+    if (name !== 'turmas' && name !== 'password' && name !== 'password_confirmation') data.set(name, value.trim());
   }
   const values = Object.fromEntries(data.entries());
   const type = form.dataset.form;
@@ -603,6 +630,17 @@ document.addEventListener('submit', async event => {
       case 'login':
         await store.signIn(values.email, values.password);
         break;
+      case 'access':
+        if (values.password !== values.password_confirmation) throw new Error('As senhas precisam ser iguais.');
+        await store.createAccess({
+          email: values.email,
+          password: values.password,
+          papel: values.papel,
+          mestre_id: values.papel === 'mestre' ? Number(values.mestre_id) : null,
+        });
+        dialog.close();
+        showError('Acesso cadastrado. A conta já pode entrar no TATAME.');
+        return;
       case 'student': {
         const { values, classes, belt } = studentPayload(data);
         if (!classes.length) throw new Error('Selecione ao menos uma turma.');

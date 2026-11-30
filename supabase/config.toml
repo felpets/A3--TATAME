@@ -1,0 +1,4 @@
+project_id = "tatame"
+
+[functions.cadastrar-acesso]
+verify_jwt = false
